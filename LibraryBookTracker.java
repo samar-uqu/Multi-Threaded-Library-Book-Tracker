@@ -1,4 +1,3 @@
-import java.io.File;
 import java.io.FileWriter;
 import java.io.PrintWriter;
 import java.io.IOException;
@@ -6,18 +5,16 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Scanner;
 
 public class LibraryBookTracker {
 
     public static void main(String[] args) {
+        int errorCount = 0;
         int validRecords = 0;
         int searchResults = 0;
         int booksAdded = 0;
-        int errorCount = 0;
 
         List<Book> list = new ArrayList<>();
-
         String logFilePath = "errors.log";
         String errorText = "";
 
@@ -33,113 +30,20 @@ public class LibraryBookTracker {
             String fileName = args[0];
             String operation = args[1];
 
-            File file = new File(fileName);
+            FileReader fileObj = new FileReader(fileName, list);
+            Thread fileThread = new Thread(fileObj);
+            OperationAnalyzer operationObj = new OperationAnalyzer(operation, fileName, list);
+            Thread opThread = new Thread(operationObj);
+            fileThread.start();
+            fileThread.join();
 
-            if (file.getParentFile() != null) {
-                file.getParentFile().mkdirs();
-            }
+            opThread.start();
+            opThread.join();
 
-            if (!file.exists()) {
-                file.createNewFile();
-            }
-
-            String parentDir = file.getParent();
-            if (parentDir != null) {
-                logFilePath = parentDir + File.separator + "errors.log";
-            }
-
-            Scanner scan = new Scanner(file);
-
-            while (scan.hasNextLine()) {
-                String lineContent = scan.nextLine().trim();
-
-                if (lineContent.isEmpty()) {
-                    continue;
-                }
-
-                try {
-                    errorText = lineContent;
-
-                    Book book = parseAndValidateBook(lineContent);
-                    list.add(book);
-                    validRecords++;
-                }
-
-                catch (MalformedBookEntryException e) {
-                    System.out.println(e.getMessage());
-                    errorCount++;
-
-                    errorsRecord(logFilePath, errorText, e);
-
-                } catch (InvalidISBNException e) {
-                    System.out.println(e.getMessage());
-                    errorCount++;
-
-                    errorsRecord(logFilePath, errorText, e);
-
-                }
-            }
-            scan.close();
-            // Add Book
-            if (operation.contains(":")) {
-                errorText = operation;
-
-                Book newBook = parseAndValidateBook(operation);
-                list.add(newBook);
-                booksAdded++;
-                System.out.printf("%-30s %-20s %-15s %5d%n", newBook.getTitle(), newBook.getAuthor(), newBook.getIsbn(),
-                        newBook.getCopies());
-
-                list.sort((book1, book2) -> book1.getTitle().compareToIgnoreCase(book2.getTitle()));
-                FileWriter fw = new FileWriter(args[0]);
-                PrintWriter pw = new PrintWriter(fw);
-                for (Book b : list) {
-                    pw.printf("%s:%s:%s:%d%n", b.getTitle(), b.getAuthor(), b.getIsbn(),
-                            b.getCopies());
-                }
-                pw.close();
-            }
-
-            // ISBN Search
-            else if (operation.length() == 13 && operation.matches("\\d+")) {
-                System.out.printf("%-30s %-20s %-15s %5s%n", "Title", "Author", "ISBN", "Copies");
-                System.out.println("-----------------------------------------------------------------------------");
-                for (Book b : list) {
-                    if (b.getIsbn().equals(operation)) {
-
-                        searchResults++;
-
-                        if (searchResults > 1) {
-                            throw new DuplicateISBNException(
-                                    "More than one book with the same ISBN found in an ISBN search.");
-                        }
-
-                        System.out.printf("%-30s %-20s %-15s %5d%n", b.getTitle(), b.getAuthor(), b.getIsbn(),
-                                b.getCopies());
-                    }
-                }
-
-                if (searchResults == 0) {
-                    System.out.println("No books matching the given ISBN.");
-                }
-            }
-            // Search for a book by title
-            else {
-                System.out.printf("%-30s %-20s %-15s %5s%n", "Title", "Author", "ISBN", "Copies");
-                System.out.println("-----------------------------------------------------------------------------");
-                for (Book b : list) {
-                    if (b.getTitle().toLowerCase().contains(operation.toLowerCase())) {
-                        System.out.printf("%-30s %-20s %-15s %5d%n", b.getTitle(), b.getAuthor(), b.getIsbn(),
-                                b.getCopies());
-                        searchResults++;
-                    }
-                }
-                if (searchResults == 0) {
-                    System.out.println("No books matching the given Title.");
-                }
-
-            }
-
+            errorCount = fileObj.getErrorCount() + operationObj.getErrorCount();
+            validRecords = fileObj.getValidRecords();
+            searchResults = operationObj.getSearchResults();
+            booksAdded = operationObj.getBooksAdded();
         }
 
         catch (InsufficientArgumentsException e) {
@@ -147,7 +51,6 @@ public class LibraryBookTracker {
             errorCount++;
 
             errorsRecord(logFilePath, errorText, e);
-
         }
 
         catch (InvalidFileNameException e) {
@@ -155,38 +58,18 @@ public class LibraryBookTracker {
             errorCount++;
 
             errorsRecord(logFilePath, errorText, e);
-
         }
 
-        catch (DuplicateISBNException e) {
-            System.out.println(e.getMessage());
-            errorCount++;
-            errorsRecord(logFilePath, errorText, e);
-        }
-
-        catch (BookCatalogException e) {
-            System.out.println(e.getMessage());
-            errorCount++;
-
-            errorsRecord(logFilePath, errorText, e);
-
-        } catch (IOException e) {
-            System.out.println("File Error: " + e.getMessage());
-            errorCount++;
-
-            errorsRecord(logFilePath, errorText, e);
-
-        } catch (Exception e) {
+         catch (Exception e) {
             System.out.println("General Error: " + e.getMessage());
             errorCount++;
 
             errorsRecord(logFilePath, errorText, e);
-
         }
 
         finally {
 
-            System.out.println("Number of valid records: " + validRecords);
+            System.out.println("\nNumber of valid records: " + validRecords);
             System.out.println("Number of search results: " + searchResults);
             System.out.println("Number of books added: " + booksAdded);
             System.out.println("Number of errors encountered: " + errorCount);
